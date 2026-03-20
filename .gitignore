@@ -1,9 +1,74 @@
+# Dependencies
 node_modules
+/.pnp
+.pnp.js
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+
+# Next.js
 .next
 out
 dist
-.env*.local
+build
+
+# Environment variables
+.env
+.env.local
+.env.*.local
+.env.production.local
+.env.test.local
+.env.development.local
+
+# IDE & Editor files
+.vscode
+.idea
+*.swp
+*.swo
+*~
+.DS_Store
+*.sublime-project
+*.sublime-workspace
+
+# Logs
 npm-debug.log*
+npm-error.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
+lerna-debug.log*
+
+# OS files
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+
+# Build outputs
+.turbo
+dist
+build
+
+# Testing
+.nyc_output
+coverage
+*.lcov
+
+# Development
+.env.*.local
+.vercel
+*.bak
+
+# Supabase
+supabase/.branches
+supabase/.temp
+
+# Cache
+.eslintcache
+.cache
+
+# Misc
+.turbo
