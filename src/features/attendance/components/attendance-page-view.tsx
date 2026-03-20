@@ -27,6 +27,7 @@ type EmployeeOption = {
 
 type AttendancePageViewProps = {
   employees: EmployeeOption[];
+  canManage?: boolean;
 };
 
 type TodayRow = {
@@ -69,7 +70,7 @@ function statusBadgeClass(status: string) {
   return "";
 }
 
-export function AttendancePageView({ employees }: AttendancePageViewProps) {
+export function AttendancePageView({ employees, canManage = false }: AttendancePageViewProps) {
   const [tab, setTab] = useState("today");
   const [todayRows, setTodayRows] = useState<TodayRow[]>([]);
   const [logRows, setLogRows] = useState<LogRow[]>([]);
@@ -190,12 +191,14 @@ export function AttendancePageView({ employees }: AttendancePageViewProps) {
 
   return (
     <div className="space-y-4">
-      <div className="flex justify-end">
-        <Button variant="outline" onClick={() => setOverrideOpen(true)}>
-          <Pencil className="size-4" />
-          Mark Attendance (HR)
-        </Button>
-      </div>
+      {canManage ? (
+        <div className="flex justify-end">
+          <Button variant="outline" onClick={() => setOverrideOpen(true)}>
+            <Pencil className="size-4" />
+            Mark Attendance (HR)
+          </Button>
+        </div>
+      ) : null}
 
       <Tabs value={tab} onValueChange={setTab}>
         <TabsList>
@@ -385,7 +388,7 @@ export function AttendancePageView({ employees }: AttendancePageViewProps) {
         </TabsContent>
       </Tabs>
 
-      <Dialog open={overrideOpen} onOpenChange={setOverrideOpen}>
+      <Dialog open={canManage ? overrideOpen : false} onOpenChange={setOverrideOpen}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Mark Attendance</DialogTitle>

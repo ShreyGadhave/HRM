@@ -21,18 +21,22 @@ const loginSchema = z.object({
 type LoginValues = z.infer<typeof loginSchema>;
 
 function getSafeRedirectPath(rawRedirectTo: string | null) {
-  if (!rawRedirectTo) return "/";
+  if (!rawRedirectTo) return "/dashboard";
 
   try {
     const parsed = new URL(rawRedirectTo, window.location.origin);
     if (parsed.origin !== window.location.origin) {
-      return "/";
+      return "/dashboard";
     }
 
     parsed.searchParams.delete("code");
-    return `${parsed.pathname}${parsed.search}${parsed.hash}` || "/";
+    const nextPath = `${parsed.pathname}${parsed.search}${parsed.hash}` || "/dashboard";
+    if (nextPath === "/" || nextPath.startsWith("/login") || nextPath.startsWith("/register")) {
+      return "/dashboard";
+    }
+    return nextPath;
   } catch {
-    return "/";
+    return "/dashboard";
   }
 }
 

@@ -33,23 +33,42 @@ async function getCurrentProfile() {
 }
 
 export async function fetchTodayAttendanceAction() {
+  const profile = await getCurrentProfile();
+  if (!profile) {
+    return [];
+  }
+
   const supabase = await createClient();
   const today = format(new Date(), "yyyy-MM-dd");
 
-  const [employeesResult, attendanceResult, leaveResult] = await Promise.all([
-    supabase
-      .from("employees")
-      .select("id, full_name, avatar_url, department_id, departments(name)")
-      .eq("status", "active")
-      .order("full_name", { ascending: true }),
-    supabase.from("attendance").select("employee_id, date, check_in, check_out, working_hours, status").eq("date", today),
-    supabase
-      .from("leave_requests")
-      .select("employee_id")
-      .eq("status", "approved")
-      .lte("start_date", today)
-      .gte("end_date", today),
-  ]);
+  let employeesQuery = supabase
+    .from("employees")
+    .select("id, full_name, avatar_url, department_id, departments(name)")
+    .eq("status", "active")
+    .order("full_name", { ascending: true });
+
+  let attendanceQuery = supabase
+    .from("attendance")
+    .select("employee_id, date, check_in, check_out, working_hours, status")
+    .eq("date", today);
+
+  let leaveQuery = supabase
+    .from("leave_requests")
+    .select("employee_id")
+    .eq("status", "approved")
+    .lte("start_date", today)
+    .gte("end_date", today);
+
+  if (profile.role !== "admin") {
+    if (!profile.employee_id) {
+      return [];
+    }
+    employeesQuery = employeesQuery.eq("id", profile.employee_id);
+    attendanceQuery = attendanceQuery.eq("employee_id", profile.employee_id);
+    leaveQuery = leaveQuery.eq("employee_id", profile.employee_id);
+  }
+
+  const [employeesResult, attendanceResult, leaveResult] = await Promise.all([employeesQuery, attendanceQuery, leaveQuery]);
 
   const attendanceByEmployee = new Map((attendanceResult.data ?? []).map((row) => [row.employee_id, row]));
   const onLeaveEmployeeIds = new Set((leaveResult.data ?? []).map((row) => row.employee_id));
@@ -78,6 +97,16 @@ export async function fetchTodayAttendanceAction() {
 }
 
 export async function fetchMonthlyReportAction(employeeId: string, month: number, year: number) {
+  const profile = await getCurrentProfile();
+  if (!profile) {
+    return { rows: [], summary: { presentDays: 0, absentDays: 0, lateArrivals: 0, avgHours: 0 } };
+  }
+
+  const scopedEmployeeId = profile.role === "admin" ? employeeId : profile.employee_id;
+  if (!scopedEmployeeId) {
+    return { rows: [], summary: { presentDays: 0, absentDays: 0, lateArrivals: 0, avgHours: 0 } };
+  }
+
   const supabase = await createClient();
   const start = startOfMonth(new Date(year, month - 1, 1));
   const end = endOfMonth(new Date(year, month - 1, 1));
@@ -85,7 +114,7 @@ export async function fetchMonthlyReportAction(employeeId: string, month: number
   const rowsResult = await supabase
     .from("attendance")
     .select("date, check_in, check_out, working_hours, status, late_entry")
-    .eq("employee_id", employeeId)
+    .eq("employee_id", scopedEmployeeId)
     .gte("date", format(start, "yyyy-MM-dd"))
     .lte("date", format(end, "yyyy-MM-dd"));
 
@@ -115,6 +144,11 @@ export async function fetchAttendanceLogAction(filters: {
   to?: string;
   status?: string;
 }) {
+  const profile = await getCurrentProfile();
+  if (!profile) {
+    return [];
+  }
+
   const supabase = await createClient();
   let query = supabase
     .from("attendance")
@@ -122,7 +156,14 @@ export async function fetchAttendanceLogAction(filters: {
     .order("date", { ascending: false })
     .limit(300);
 
-  if (filters.employeeId) query = query.eq("employee_id", filters.employeeId);
+  if (profile.role === "admin") {
+    if (filters.employeeId) query = query.eq("employee_id", filters.employeeId);
+  } else {
+    if (!profile.employee_id) {
+      return [];
+    }
+    query = query.eq("employee_id", profile.employee_id);
+  }
   if (filters.from) query = query.gte("date", filters.from);
   if (filters.to) query = query.lte("date", filters.to);
   if (filters.status) query = query.eq("status", filters.status);

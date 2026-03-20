@@ -25,7 +25,7 @@ export function EmptyState({ icon: Icon, title, description, action }: EmptyStat
       <p className="mt-1 max-w-md text-sm text-muted-foreground">{description}</p>
       {action ? (
         action.href ? (
-          <Button className="mt-4" render={<Link href={action.href} />}>
+          <Button className="mt-4" nativeButton={false} render={<Link href={action.href} />}>
             {action.label}
           </Button>
         ) : (
