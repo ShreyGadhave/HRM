@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { employeeListQuerySchema, employeeSchema, type EmployeeSchema } from "@/features/employees/schemas/employee-schema";
 import type {
@@ -65,7 +66,54 @@ function buildEmployeePayload(values: EmployeeSchema) {
   };
 }
 
+async function resolveDepartmentAndDesignationMaps(
+  supabase: ReturnType<typeof createAdminClient>,
+  rows: Array<{ department_id: string | null; designation_id: string | null }>,
+) {
+  const departmentIds = Array.from(new Set(rows.map((row) => row.department_id).filter((value): value is string => Boolean(value))));
+  const designationIds = Array.from(new Set(rows.map((row) => row.designation_id).filter((value): value is string => Boolean(value))));
+
+  const [departmentsResult, designationsResult] = await Promise.all([
+    departmentIds.length
+      ? supabase.from("departments").select("id, name").in("id", departmentIds)
+      : Promise.resolve({ data: [] as Array<{ id: string; name: string | null }>, error: null }),
+    designationIds.length
+      ? supabase.from("designations").select("id, title").in("id", designationIds)
+      : Promise.resolve({ data: [] as Array<{ id: string; title: string | null }>, error: null }),
+  ]);
+
+  if (departmentsResult.error) {
+    throw new Error(departmentsResult.error.message);
+  }
+  if (designationsResult.error) {
+    throw new Error(designationsResult.error.message);
+  }
+
+  const departmentMap = new Map((departmentsResult.data ?? []).map((item) => [item.id, item.name ?? "Unassigned"]));
+  const designationMap = new Map((designationsResult.data ?? []).map((item) => [item.id, item.title ?? "Unassigned"]));
+
+  return { departmentMap, designationMap };
+}
+
+async function ensureAdminAccess() {
+  const supabase = await createClient();
+  const auth = await supabase.auth.getUser();
+  const userId = auth.data.user?.id;
+
+  if (!userId) {
+    return false;
+  }
+
+  const profile = await supabase.from("profiles").select("role").eq("id", userId).maybeSingle();
+  return profile.data?.role === "admin";
+}
+
 export async function getEmployeeFormOptionsAction(): Promise<EmployeeFormOptions> {
+  const hasAccess = await ensureAdminAccess();
+  if (!hasAccess) {
+    throw new Error("Not authorized");
+  }
+
   const supabase = await createClient();
 
   const [departments, designations, employees] = await Promise.all([
@@ -82,15 +130,20 @@ export async function getEmployeeFormOptionsAction(): Promise<EmployeeFormOption
 }
 
 export async function fetchEmployeesAction(input: Partial<EmployeeListFilters>): Promise<EmployeeListResult> {
+  const hasAccess = await ensureAdminAccess();
+  if (!hasAccess) {
+    throw new Error("Not authorized");
+  }
+
   const parsed = employeeListQuerySchema.safeParse(input);
   const query = parsed.success ? parsed.data : employeeListQuerySchema.parse({});
-  const supabase = await createClient();
+  const supabase = createAdminClient();
 
   let countQuery = supabase.from("employees").select("id", { count: "exact", head: true });
   let totalAllQuery = supabase.from("employees").select("id", { count: "exact", head: true });
   let dataQuery = supabase
     .from("employees")
-    .select("id, employee_number, full_name, email, avatar_url, department_id, designation_id, employment_type, status, date_of_joining, departments(name), designations(title)")
+    .select("id, employee_number, full_name, email, avatar_url, department_id, designation_id, employment_type, status, date_of_joining")
     .order(query.sortBy, { ascending: query.sortDir === "asc" });
 
   if (query.q) {
@@ -128,10 +181,19 @@ export async function fetchEmployeesAction(input: Partial<EmployeeListFilters>):
 
   const [countResult, totalAllResult, rowsResult] = await Promise.all([countQuery, totalAllQuery, dataQuery.range(from, to)]);
 
-  const rows: EmployeeListItem[] = (rowsResult.data ?? []).map((row) => {
-    const department = asObject<{ name: string | null }>(row.departments as DepartmentJoin);
-    const designation = asObject<{ title: string | null }>(row.designations as DesignationJoin);
+  if (countResult.error) {
+    throw new Error(countResult.error.message);
+  }
+  if (totalAllResult.error) {
+    throw new Error(totalAllResult.error.message);
+  }
+  if (rowsResult.error) {
+    throw new Error(rowsResult.error.message);
+  }
 
+  const { departmentMap, designationMap } = await resolveDepartmentAndDesignationMaps(supabase, rowsResult.data ?? []);
+
+  const rows: EmployeeListItem[] = (rowsResult.data ?? []).map((row) => {
     return {
       id: row.id,
       employee_number: row.employee_number,
@@ -140,8 +202,8 @@ export async function fetchEmployeesAction(input: Partial<EmployeeListFilters>):
       avatar_url: row.avatar_url,
       department_id: row.department_id,
       designation_id: row.designation_id,
-      department_name: department?.name ?? "Unassigned",
-      designation_title: designation?.title ?? "Unassigned",
+      department_name: row.department_id ? (departmentMap.get(row.department_id) ?? "Unassigned") : "Unassigned",
+      designation_title: row.designation_id ? (designationMap.get(row.designation_id) ?? "Unassigned") : "Unassigned",
       employment_type: row.employment_type,
       status: row.status,
       date_of_joining: row.date_of_joining,
@@ -158,12 +220,71 @@ export async function fetchEmployeesAction(input: Partial<EmployeeListFilters>):
 }
 
 export async function exportEmployeesCsvAction(input: Partial<EmployeeListFilters>): Promise<string> {
-  const parsed = employeeListQuerySchema.safeParse({ ...input, page: 1, pageSize: 10000 });
-  const query = parsed.success ? parsed.data : employeeListQuerySchema.parse({ page: 1, pageSize: 10000 });
-  const result = await fetchEmployeesAction(query);
+  const hasAccess = await ensureAdminAccess();
+  if (!hasAccess) {
+    throw new Error("Not authorized");
+  }
+
+  const parsed = employeeListQuerySchema.omit({ page: true, pageSize: true }).safeParse(input);
+  const query = parsed.success
+    ? parsed.data
+    : employeeListQuerySchema.omit({ page: true, pageSize: true }).parse({});
+
+  const supabase = createAdminClient();
+  let dataQuery = supabase
+    .from("employees")
+    .select("id, employee_number, full_name, email, avatar_url, department_id, designation_id, employment_type, status, date_of_joining")
+    .order(query.sortBy, { ascending: query.sortDir === "asc" });
+
+  if (query.q) {
+    const searchFilter = `full_name.ilike.%${query.q}%,email.ilike.%${query.q}%,employee_number.ilike.%${query.q}%`;
+    dataQuery = dataQuery.or(searchFilter);
+  }
+  if (query.department) {
+    dataQuery = dataQuery.eq("department_id", query.department);
+  }
+  if (query.designation) {
+    dataQuery = dataQuery.eq("designation_id", query.designation);
+  }
+  if (query.status) {
+    dataQuery = dataQuery.eq("status", query.status);
+  }
+  if (query.employmentType) {
+    dataQuery = dataQuery.eq("employment_type", query.employmentType);
+  }
+  if (query.from) {
+    dataQuery = dataQuery.gte("date_of_joining", query.from);
+  }
+  if (query.to) {
+    dataQuery = dataQuery.lte("date_of_joining", query.to);
+  }
+
+  const rowsResult = await dataQuery;
+  if (rowsResult.error) {
+    throw new Error(rowsResult.error.message);
+  }
+
+  const { departmentMap, designationMap } = await resolveDepartmentAndDesignationMaps(supabase, rowsResult.data ?? []);
+
+  const rows: EmployeeListItem[] = (rowsResult.data ?? []).map((row) => {
+    return {
+      id: row.id,
+      employee_number: row.employee_number,
+      full_name: row.full_name ?? "Unknown",
+      email: row.email,
+      avatar_url: row.avatar_url,
+      department_id: row.department_id,
+      designation_id: row.designation_id,
+      department_name: row.department_id ? (departmentMap.get(row.department_id) ?? "Unassigned") : "Unassigned",
+      designation_title: row.designation_id ? (designationMap.get(row.designation_id) ?? "Unassigned") : "Unassigned",
+      employment_type: row.employment_type,
+      status: row.status,
+      date_of_joining: row.date_of_joining,
+    };
+  });
 
   const header = ["Employee Number", "Name", "Email", "Department", "Designation", "Employment Type", "Status", "Date of Joining"];
-  const rows = result.rows.map((row) => [
+  const csvRows = rows.map((row) => [
     row.employee_number,
     row.full_name,
     row.email,
@@ -174,12 +295,17 @@ export async function exportEmployeesCsvAction(input: Partial<EmployeeListFilter
     row.date_of_joining,
   ]);
 
-  return [header, ...rows]
+  return [header, ...csvRows]
     .map((line) => line.map((cell) => `"${String(cell ?? "").replaceAll('"', '""')}"`).join(","))
     .join("\n");
 }
 
 export async function createEmployeeAction(values: EmployeeSchema): Promise<EmployeeMutationResult> {
+  const hasAccess = await ensureAdminAccess();
+  if (!hasAccess) {
+    return { success: false, message: "Not authorized" };
+  }
+
   const parsed = employeeSchema.safeParse(values);
   if (!parsed.success) {
     return {
@@ -210,6 +336,11 @@ export async function createEmployeeAction(values: EmployeeSchema): Promise<Empl
 }
 
 export async function updateEmployeeAction(id: string, values: EmployeeSchema): Promise<EmployeeMutationResult> {
+  const hasAccess = await ensureAdminAccess();
+  if (!hasAccess) {
+    return { success: false, message: "Not authorized" };
+  }
+
   const parsed = employeeSchema.safeParse(values);
   if (!parsed.success) {
     return {
@@ -237,6 +368,11 @@ export async function updateEmployeeAction(id: string, values: EmployeeSchema): 
 }
 
 export async function changeEmployeeStatusAction(id: string, status: string): Promise<EmployeeMutationResult> {
+  const hasAccess = await ensureAdminAccess();
+  if (!hasAccess) {
+    return { success: false, message: "Not authorized" };
+  }
+
   const supabase = await createClient();
   const { error } = await supabase.from("employees").update({ status }).eq("id", id);
 
@@ -250,6 +386,11 @@ export async function changeEmployeeStatusAction(id: string, status: string): Pr
 }
 
 export async function deleteEmployeeAction(id: string): Promise<EmployeeMutationResult> {
+  const hasAccess = await ensureAdminAccess();
+  if (!hasAccess) {
+    return { success: false, message: "Not authorized" };
+  }
+
   const supabase = await createClient();
   const { error } = await supabase.from("employees").delete().eq("id", id);
 

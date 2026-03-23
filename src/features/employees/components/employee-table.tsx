@@ -151,15 +151,20 @@ export function EmployeeTable({ departments, designations }: EmployeeTableProps)
         pageSize: 10000,
         sortBy: query.sortBy as "full_name" | "date_of_joining" | "created_at",
         sortDir: query.sortDir as "asc" | "desc",
-      }).then((csv) => {
-        const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-        const url = URL.createObjectURL(blob);
-        const anchor = document.createElement("a");
-        anchor.href = url;
-        anchor.download = "employees.csv";
-        anchor.click();
-        URL.revokeObjectURL(url);
-      });
+      })
+        .then((csv) => {
+          const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+          const url = URL.createObjectURL(blob);
+          const anchor = document.createElement("a");
+          anchor.href = url;
+          anchor.download = `employees-${format(new Date(), "yyyy-MM-dd")}.csv`;
+          anchor.click();
+          URL.revokeObjectURL(url);
+          toast.success("Employee CSV exported");
+        })
+        .catch((error: unknown) => {
+          toast.error(error instanceof Error ? error.message : "Failed to export employees CSV");
+        });
     });
   };
 
@@ -272,12 +277,8 @@ export function EmployeeTable({ departments, designations }: EmployeeTableProps)
               <MoreHorizontal className="size-4" />
             </DropdownMenuTrigger>
             <DropdownMenuContent>
-              <DropdownMenuItem>
-                <Link href={`/employees/${row.original.id}`}>View Profile</Link>
-              </DropdownMenuItem>
-              <DropdownMenuItem>
-                <Link href={`/employees/${row.original.id}/edit`}>Edit</Link>
-              </DropdownMenuItem>
+              <DropdownMenuItem render={<Link href={`/employees/${row.original.id}`} />}>View Profile</DropdownMenuItem>
+              <DropdownMenuItem render={<Link href={`/employees/${row.original.id}/edit`} />}>Edit</DropdownMenuItem>
               <DropdownMenuItem onClick={() => handleStatusChange(row.original.id, "active")}>Change Status: Active</DropdownMenuItem>
               <DropdownMenuItem onClick={() => handleStatusChange(row.original.id, "inactive")}>Change Status: Inactive</DropdownMenuItem>
               <DropdownMenuItem variant="destructive" onClick={() => handleDelete(row.original.id)}>

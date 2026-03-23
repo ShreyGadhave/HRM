@@ -1,0 +1,360 @@
+HRM PROJECT - FULL IMPLEMENTATION DETAILS
+Generated: March 23, 2026
+
+============================================================
+1) PROJECT OVERVIEW
+============================================================
+
+This project is a full-stack Human Resource Management (HRM) system built with Next.js App Router, TypeScript, Tailwind CSS, shadcn/ui, and Supabase (Auth + PostgreSQL).
+
+It supports two primary roles:
+- admin
+- employee
+
+Core business areas already built:
+- Dashboard (role-specific)
+- Employees management
+- Attendance management
+- Leave management
+- Payroll
+- Recruitment
+- Departments
+- Profile
+- Settings
+
+High-level flow:
+- User logs in
+- App identifies user profile + role
+- User is redirected to admin dashboard or employee dashboard
+- Sidebar and page access are filtered by role
+- Server actions enforce data-level authorization and scoping
+
+
+============================================================
+2) TECH STACK
+============================================================
+
+Frontend:
+- Next.js (App Router)
+- React
+- TypeScript
+- Tailwind CSS
+- shadcn/ui
+
+Backend:
+- Next.js server components and server actions
+- Supabase client/server/admin clients
+
+Database/Auth:
+- Supabase PostgreSQL
+- Supabase Auth
+
+Validation and forms:
+- Zod schemas
+- React Hook Form
+
+
+============================================================
+3) APP STRUCTURE (IMPORTANT PARTS)
+============================================================
+
+Main routing:
+- src/app/(auth)            -> login/register/forgot-password pages
+- src/app/(dashboard)       -> protected pages and role-aware routes
+- src/app/api               -> API endpoints
+
+Feature modules:
+- src/features/employees
+- src/features/attendance
+- src/features/leaves
+- src/features/payroll
+- src/features/recruitment
+- src/features/departments
+- src/features/dashboard
+- src/features/settings
+
+Shared UI/layout:
+- src/components/layout
+- src/components/shared
+- src/components/ui
+
+
+============================================================
+4) AUTHENTICATION + PROTECTION LAYERS
+============================================================
+
+A) Proxy-level route protection
+- File: src/proxy.ts
+- Protects key dashboard modules and redirects unauthenticated users to login.
+
+B) Dashboard layout protection
+- File: src/app/(dashboard)/layout.tsx
+- Fetches current user summary.
+- If missing user, redirects to /login.
+
+C) Role-based dashboard entry redirect
+- File: src/app/(dashboard)/page.tsx
+- If role is admin: redirects to /dashboard/admin
+- Else: redirects to /dashboard/employee
+
+D) Per-page role checks
+- Admin-only pages verify role and redirect non-admin users.
+- Shared pages still scope data in server actions.
+
+E) Action-level enforcement
+- Server actions re-check profile/role before write operations.
+- This prevents only-UI security and enforces backend-level access.
+
+
+============================================================
+5) ROLE SPLIT: ADMIN VS EMPLOYEE
+============================================================
+
+Admin capabilities:
+- Full employee lifecycle actions (create/update/delete/list/export)
+- Attendance admin controls and reporting
+- Leave request review and decision (approve/reject)
+- Payroll generation, update, and submission
+- Recruitment pipeline management
+- Settings and organization configuration
+- Access to admin dashboard analytics
+
+Employee capabilities:
+- Personal dashboard
+- Self attendance check-in/check-out and own attendance visibility
+- Apply leave and track own leave history
+- View own payroll/payslips
+- Access own profile
+- View departments (non-admin behavior)
+
+
+============================================================
+6) ROUTE DIVISION (WORKING SPLIT)
+============================================================
+
+Shared entry route:
+- /dashboard -> redirects by role
+
+Role dashboards:
+- /dashboard/admin (admin experience)
+- /dashboard/employee (employee experience)
+
+Attendance:
+- /attendance -> redirects by role
+- /attendance/admin -> admin team attendance view
+- /attendance/employee -> employee self attendance view
+
+Leaves:
+- /leaves -> redirects by role
+- /leaves/admin -> admin leave management
+- /leaves/employee -> employee leave self-service
+- /leaves/my and /leaves/my-leaves -> employee-oriented aliases/views
+
+Payroll:
+- /payroll -> admin-only payroll operations
+- /payroll/my -> employee self payslips
+
+Employees:
+- /employees and related create/edit/detail routes -> admin-focused
+
+Recruitment:
+- /recruitment and related create/edit -> admin-focused
+
+Departments:
+- /departments -> shared page with role-aware capabilities
+
+Profile:
+- /profile -> shared personal profile page
+
+Settings:
+- /settings -> admin settings experience; non-admin gets denied content
+
+Performance:
+- /performance -> currently placeholder content (admin-gated)
+
+
+============================================================
+7) NAVIGATION LOGIC (SIDEBAR + ROLE FILTER)
+============================================================
+
+File:
+- src/components/layout/app-sidebar.tsx
+
+Behavior:
+- Role is normalized to admin/employee.
+- Sidebar groups and links are filtered by role.
+- Admin sees modules such as Employees, Payroll, Recruitment, Settings, Appraisals.
+- Employee sees self-service relevant entries (attendance/leaves/payroll/profile-oriented flow).
+
+
+============================================================
+8) WORKFLOW: END-TO-END USER JOURNEY
+============================================================
+
+STEP 1: LOGIN
+- User signs in through /login (email/password or Google OAuth)
+- On success, user is sent to dashboard route
+
+STEP 2: ROLE RESOLUTION
+- Dashboard entry fetches current profile
+- App branches based on role:
+  - admin -> /dashboard/admin
+  - employee -> /dashboard/employee
+
+STEP 3: ROLE-SPECIFIC HOME
+- Admin dashboard shows organizational metrics, charts, requests, and operational insights
+- Employee dashboard shows self-focused attendance/leave/payroll context
+
+STEP 4: MODULE ACCESS
+- Sidebar exposes only role-allowed modules
+- Page-level checks enforce route restrictions
+
+STEP 5: ACTION EXECUTION
+- User interacts with module UI
+- Server actions validate user/profile/role
+- Data returned is either org-wide (admin) or self-scoped (employee)
+
+STEP 6: REVALIDATION
+- After write actions, paths are revalidated for fresh data rendering
+
+
+============================================================
+9) MODULE-BY-MODULE STATUS (WHAT IS WORKING)
+============================================================
+
+1. Dashboard
+- Status: Implemented and role-divided
+- Admin and employee dashboard pages are both wired.
+
+2. Employees
+- Status: Implemented (admin operations)
+- Includes list/filtering/form options/export/action pipeline.
+
+3. Attendance
+- Status: Implemented
+- Includes today attendance, monthly report, logs, CSV export, admin override, self check-in.
+- Data scoping differs correctly for admin vs employee.
+
+4. Leaves
+- Status: Implemented
+- Employee: apply leave, see history, balances, upcoming leaves.
+- Admin: review and decide leave requests.
+- Includes overlap and balance checks.
+
+5. Payroll
+- Status: Implemented
+- Admin: generate drafts, bulk submit, update payslip, history.
+- Employee: my payslips view.
+
+6. Recruitment
+- Status: Implemented (admin module)
+- Openings and applicant pipeline workflows are wired.
+
+7. Departments
+- Status: Implemented
+- Shared route; UI capability adjusts based on admin role flag.
+
+8. Profile
+- Status: Implemented
+- User can view personal profile card/details.
+
+9. Settings
+- Status: Implemented (admin-centric)
+- Includes company info, departments, designations, leave policy, salary components, profiles data fetch.
+
+10. Performance
+- Status: Partially implemented
+- Route exists but page currently renders placeholder content.
+
+
+============================================================
+10) BACKEND ACTION SECURITY MODEL
+============================================================
+
+General pattern used in multiple feature actions:
+- Read current authenticated user
+- Load profile with role + employee linkage
+- Reject unauthorized operations
+- Scope queries by role
+
+Examples:
+- Employees actions: admin access checks before CRUD/export operations
+- Payroll actions: admin-only checks for payroll generation/update/submit
+- Attendance actions: employees get only own data, admins can query wider scope
+- Leaves actions: employee leave application + manager/admin decision logic
+- Settings actions: admin-only write/update operations
+
+This gives defense in depth:
+- UI-level role gating
+- Route-level checks
+- Server-action-level authorization
+
+
+============================================================
+11) DATABASE DOMAIN COVERAGE
+============================================================
+
+The implementation aligns with major HR entities such as:
+- profiles
+- employees
+- departments
+- attendance
+- leave_requests
+- leave_balances
+- payroll
+- job_openings / recruitment pipeline data
+- company settings and supporting configuration tables
+
+Supabase migration files are present in:
+- supabase/migrations
+
+
+============================================================
+12) KNOWN CAVEATS / INCONSISTENCIES
+============================================================
+
+1) Performance module:
+- Exists but still placeholder UI content.
+
+2) Settings non-admin behavior:
+- Non-admin gets in-page access-denied content (not redirect), unlike some other admin-only pages that redirect.
+
+3) Legacy/duplicate files:
+- Some action file naming variants exist (legacy wrappers and newer active files).
+- Current active employees action implementation uses the hyphenated file naming style.
+
+4) Optional cleanups recommended:
+- Remove stale backup/legacy files once confirmed unused.
+- Standardize admin-only unauthorized behavior across all pages (all redirect or all in-page deny).
+
+
+============================================================
+13) WHAT THIS MEANS FOR CURRENT PROJECT READINESS
+============================================================
+
+Current state is strong for:
+- Internal demo
+- UAT for core HR workflows
+- Role-based access demonstrations
+- Operational admin + employee self-service usage
+
+Before production hardening, recommended focus areas:
+- Complete performance module
+- Normalize unauthorized UX behavior
+- Perform final pass on legacy files and naming consistency
+- Add/expand automated test coverage around critical server actions
+
+
+============================================================
+14) QUICK CONCLUSION
+============================================================
+
+You have already built a comprehensive role-based HRM platform with practical working coverage across most core business modules.
+
+Admin and employee experiences are clearly divided through:
+- role-based entry redirects
+- role-filtered navigation
+- page-level restrictions
+- server-action authorization and data scoping
+
+The main functional gap is the performance module (currently placeholder), while the rest of the major workflows are implemented and connected.

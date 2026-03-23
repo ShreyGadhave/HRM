@@ -8,6 +8,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { EmployeeAttendanceCalendar } from "@/features/employees/components/employee-attendance-calendar";
 import { EmployeePayrollTrend } from "@/features/employees/components/employee-payroll-trend";
@@ -36,6 +37,19 @@ export default async function EmployeeProfilePage({ params }: EmployeeProfilePag
   const auth = await supabase.auth.getUser();
   const currentUserId = auth.data.user?.id ?? null;
 
+  if (!currentUserId) {
+    notFound();
+  }
+
+  const profileResponse = await supabase.from("profiles").select("role").eq("id", currentUserId).maybeSingle();
+  const isAdmin = profileResponse.data?.role === "admin";
+
+  if (!isAdmin) {
+    notFound();
+  }
+
+  const adminClient = createAdminClient();
+
   const [
     employeeResponse,
     leaveBalancesResponse,
@@ -43,42 +57,40 @@ export default async function EmployeeProfilePage({ params }: EmployeeProfilePag
     attendanceResponse,
     payrollResponse,
     appraisalsResponse,
-    profileResponse,
   ] = await Promise.all([
-    supabase
+    adminClient
       .from("employees")
       .select(
         "id, employee_number, first_name, last_name, full_name, email, phone, avatar_url, status, employment_type, date_of_joining, date_of_birth, gender, nationality, marital_status, branch, work_location, notice_period_days, emergency_contact_name, emergency_contact_phone, emergency_contact_relation, reports_to, resume_url, offer_letter_url, departments(name), designations(title)",
       )
       .eq("id", id)
       .maybeSingle(),
-    supabase.from("leave_balances").select("id, leave_type, allocated, used, pending, balance").eq("employee_id", id).eq("year", now.getFullYear()),
-    supabase
+    adminClient.from("leave_balances").select("id, leave_type, allocated, used, pending, balance").eq("employee_id", id).eq("year", now.getFullYear()),
+    adminClient
       .from("leave_requests")
       .select("id, leave_type, start_date, end_date, status")
       .eq("employee_id", id)
       .order("created_at", { ascending: false })
       .limit(5),
-    supabase
+    adminClient
       .from("attendance")
       .select("date, status")
       .eq("employee_id", id)
       .gte("date", format(new Date(now.getFullYear(), now.getMonth(), 1), "yyyy-MM-dd"))
       .lte("date", format(new Date(now.getFullYear(), now.getMonth() + 1, 0), "yyyy-MM-dd")),
-    supabase
+    adminClient
       .from("payroll")
       .select("id, month, year, gross_salary, total_deductions, net_salary, status")
       .eq("employee_id", id)
       .order("year", { ascending: false })
       .order("month", { ascending: false })
       .limit(6),
-    supabase
+    adminClient
       .from("appraisals")
       .select("id, self_rating, reviewer_rating, final_rating, status, submitted_at, reviewer_id, cycle_id")
       .eq("employee_id", id)
       .order("created_at", { ascending: false })
       .limit(10),
-    currentUserId ? supabase.from("profiles").select("role").eq("id", currentUserId).maybeSingle() : Promise.resolve({ data: null }),
   ]);
 
   const employee = employeeResponse.data;
@@ -88,7 +100,7 @@ export default async function EmployeeProfilePage({ params }: EmployeeProfilePag
 
   const managerName = employee.reports_to
     ? (
-        await supabase
+        await adminClient
           .from("employees")
           .select("full_name")
           .eq("id", employee.reports_to)
@@ -98,7 +110,7 @@ export default async function EmployeeProfilePage({ params }: EmployeeProfilePag
 
   const department = asObject<{ name: string | null }>(employee.departments as DepartmentJoin);
   const designation = asObject<{ title: string | null }>(employee.designations as DesignationJoin);
-  const canTerminate = ["admin"].includes(profileResponse.data?.role ?? "employee");
+  const canTerminate = true;
 
   const payrollTrendData = (payrollResponse.data ?? [])
     .slice()
